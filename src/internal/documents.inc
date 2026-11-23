@@ -2049,6 +2049,17 @@ static void do_close_document_at(int index) {
         push_closed_document(removed, 0);
         g_recoverySnapshotStale = 1;
         write_recovery_snapshot();
+        if (g_commandLinePreviewMode && !g_editorVisible) {
+            /* The preview-only layout a command-line/file-association launch
+               sets up (see load_application_settings()) only makes sense
+               while that file is open. Closing it leaves the blank canonical
+               document above with nothing to preview, so return to editing
+               for the rest of this session, the same pane this launch would
+               have shown for a file that isn't previewable at all. */
+            g_editorVisible = 1;
+            g_previewVisible = 0;
+            update_view_menu(g_hMainWnd);
+        }
         update_tab_label(0);
         update_document_mapping();
         update_preview();
