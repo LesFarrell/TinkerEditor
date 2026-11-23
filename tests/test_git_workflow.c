@@ -30,13 +30,14 @@ static DWORD run_git(const WCHAR *directory, const WCHAR *arguments) {
    a command that just wrote ref/lock state - observed with --abort right
    after a conflicting merge/rebase, not reproducible locally across repeated
    runs - consistent with filesystem-cache or antivirus-scan contention
-   rather than a real git error. One short retry absorbs it without
-   weakening the assertion: the command still has to succeed, just not
-   necessarily on the first try. */
+   rather than a real git error. A single short retry has not always been
+   enough to absorb it there, so this backs off and retries a few more times;
+   the command still has to succeed, just not necessarily on the first try. */
 static DWORD run_git_retrying(const WCHAR *directory, const WCHAR *arguments) {
+    const DWORD delaysMs[] = {200, 400, 800, 1600};
     DWORD exitCode = run_git(directory, arguments);
-    if (exitCode != 0) {
-        Sleep(200);
+    for (size_t attempt = 0; exitCode != 0 && attempt < sizeof(delaysMs) / sizeof(delaysMs[0]); attempt++) {
+        Sleep(delaysMs[attempt]);
         exitCode = run_git(directory, arguments);
     }
     return exitCode;
