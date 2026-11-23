@@ -1442,15 +1442,17 @@ static void load_application_settings(const WCHAR *commandLineFile) {
     load_compiler_settings();
     load_git_settings();
     if (commandLineFile &&
-        (language_for_path(commandLineFile)->id == LANG_MARKDOWN || image_file_path(commandLineFile))) {
-        /* File-association/command-line launches of a Markdown file are
-           preview-only for this session, without overwriting the user's
-           normal panel visibility. */
+        (language_for_path(commandLineFile)->id == LANG_MARKDOWN ||
+         language_for_path(commandLineFile)->id == LANG_HTML ||
+         image_file_path(commandLineFile))) {
+        /* File-association/command-line launches of a Markdown, HTML, or
+           image file are preview-only for this session, without overwriting
+           the user's normal panel visibility. */
         g_previewVisible = 1;
         g_editorVisible = 0;
     } else if (g_commandLinePreviewMode) {
-        /* Command-line launch of a non-Markdown, non-image file: show it in the editor
-           for this session, same reasoning as above but the other pane. */
+        /* Command-line launch of any other file: show it in the editor for
+           this session, same reasoning as above but the other pane. */
         g_previewVisible = 0;
         g_editorVisible = 1;
     }

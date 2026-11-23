@@ -874,8 +874,16 @@ static HRESULT STDMETHODCALLTYPE CtrlCreated_Invoke(ICoreWebView2CreateCoreWebVi
         update_document_mapping();
     }
     /* A raster image needs none of the shell's Markdown, highlighting, math,
-       or Mermaid assets. Navigate straight to it on cold start. */
+       or Mermaid assets. Navigate straight to it on cold start. Likewise an
+       HTML document: if update_preview() already ran before the controller
+       finished initializing (a command-line/file-association launch races
+       this async handshake), it found g_webview still NULL and queued the
+       "needs a newer WebView2 Runtime" fallback as the shell's pending body.
+       navigate_to_shell() would flush that stale message once the shell
+       loads, so retry the real preview here instead now that the webview
+       actually exists. */
     if (g_webview3 && active_document_is_raster_image()) show_image_file_preview();
+    else if (g_webview3 && g_currentFile && g_activeLanguage == LANG_HTML) show_html_file_preview();
     else navigate_to_shell();
 
     return S_OK;
