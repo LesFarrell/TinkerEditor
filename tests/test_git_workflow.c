@@ -26,19 +26,87 @@ static DWORD run_git(const WCHAR *directory, const WCHAR *arguments) {
     return exitCode;
 }
 
+/* Same as run_git(), but captures the child's combined stdout/stderr into
+   `output` (always NUL-terminated, truncated if it doesn't fit) instead of
+   discarding it. run_git() runs with no inherited stdio handles at all - a
+   deliberate choice so the hundreds of expected-to-fail calls throughout
+   this file (branch -d on an unmerged branch, diff --no-index, and so on)
+   don't spam the log - but that also means a genuinely unexpected git
+   failure leaves no trace of *why*. Used where that trace is worth paying
+   a pipe for: see run_git_retrying(). */
+static DWORD run_git_captured(const WCHAR *directory, const WCHAR *arguments, char *output, size_t outputCapacity) {
+    if (output && outputCapacity) output[0] = '\0';
+    WCHAR command[2048];
+    if (swprintf(command, 2048, L"git.exe %ls", arguments) < 0) return (DWORD)-1;
+
+    SECURITY_ATTRIBUTES pipeAttributes = {sizeof(pipeAttributes), NULL, TRUE};
+    HANDLE readPipe = NULL, writePipe = NULL;
+    if (!CreatePipe(&readPipe, &writePipe, &pipeAttributes, 0)) return (DWORD)-1;
+    /* Only the write end should be inherited by the child - an inheritable
+       read end would stay open in the parent too, and ReadFile() would then
+       block past the child's exit waiting for a write that will never come. */
+    SetHandleInformation(readPipe, HANDLE_FLAG_INHERIT, 0);
+
+    STARTUPINFOW startup = {0};
+    PROCESS_INFORMATION process = {0};
+    startup.cb = sizeof(startup);
+    startup.dwFlags = STARTF_USESHOWWINDOW | STARTF_USESTDHANDLES;
+    startup.wShowWindow = SW_HIDE;
+    startup.hStdOutput = writePipe;
+    startup.hStdError = writePipe;
+    startup.hStdInput = NULL;
+    if (!CreateProcessW(NULL, command, NULL, NULL, TRUE, CREATE_NO_WINDOW,
+                        NULL, directory, &startup, &process)) {
+        CloseHandle(readPipe);
+        CloseHandle(writePipe);
+        return (DWORD)-1;
+    }
+    CloseHandle(writePipe); /* the child's inherited copy keeps it alive until it exits */
+
+    size_t used = 0;
+    char chunk[256];
+    DWORD bytesRead;
+    while (ReadFile(readPipe, chunk, sizeof(chunk), &bytesRead, NULL) && bytesRead > 0) {
+        if (output && used + 1 < outputCapacity) {
+            size_t copy = bytesRead;
+            if (copy > outputCapacity - 1 - used) copy = outputCapacity - 1 - used;
+            memcpy(output + used, chunk, copy);
+            used += copy;
+            output[used] = '\0';
+        }
+    }
+    CloseHandle(readPipe);
+
+    WaitForSingleObject(process.hProcess, INFINITE);
+    DWORD exitCode = (DWORD)-1;
+    GetExitCodeProcess(process.hProcess, &exitCode);
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    return exitCode;
+}
+
 /* GitHub's Windows runners have shown a transient failure immediately after
    a command that just wrote ref/lock state - observed with --abort right
    after a conflicting merge/rebase, not reproducible locally across repeated
    runs - consistent with filesystem-cache or antivirus-scan contention
    rather than a real git error. A single short retry has not always been
    enough to absorb it there, so this backs off and retries a few more times;
-   the command still has to succeed, just not necessarily on the first try. */
+   the command still has to succeed, just not necessarily on the first try.
+   If it never does, the last attempt's captured git output is printed so a
+   CI failure says why instead of just that it happened. */
 static DWORD run_git_retrying(const WCHAR *directory, const WCHAR *arguments) {
     const DWORD delaysMs[] = {200, 400, 800, 1600};
-    DWORD exitCode = run_git(directory, arguments);
+    char output[2048];
+    DWORD exitCode = run_git_captured(directory, arguments, output, sizeof(output));
+    size_t attempts = 1;
     for (size_t attempt = 0; exitCode != 0 && attempt < sizeof(delaysMs) / sizeof(delaysMs[0]); attempt++) {
         Sleep(delaysMs[attempt]);
-        exitCode = run_git(directory, arguments);
+        exitCode = run_git_captured(directory, arguments, output, sizeof(output));
+        attempts++;
+    }
+    if (exitCode != 0) {
+        fprintf(stderr, "git %ls failed on all %zu attempt(s), exit code %lu:\n%s\n",
+                arguments, attempts, (unsigned long)exitCode, output);
     }
     return exitCode;
 }

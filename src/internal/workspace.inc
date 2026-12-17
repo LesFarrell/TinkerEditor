@@ -177,9 +177,13 @@ static int markdown_file_path(const WCHAR *path) {
     return language && language->id == LANG_MARKDOWN;
 }
 
-static WCHAR *active_markdown_workspace_root(void) {
+static WCHAR *active_workspace_root(void) {
     if (g_currentWorkspaceFolder) return wcsdup_heap(g_currentWorkspaceFolder);
     return g_currentFile ? path_directory(g_currentFile) : NULL;
+}
+
+static WCHAR *active_markdown_workspace_root(void) {
+    return active_workspace_root();
 }
 
 static void invalidate_markdown_workspace_cache(void) {

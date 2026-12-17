@@ -69,6 +69,8 @@
 #include "git_status.h"
 #include "workspace_text.h"
 #include "markdown_links.h"
+#include "editor_url.h"
+#include "symbol_definition.h"
 #include "theme.h"
 #include "themed_scrollbar.h"
 #include "toolbar_icons.h"

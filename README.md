@@ -114,6 +114,8 @@ src/                     application sources, including:
   text_codec.c / .h        UTF conversion, text-file encoding detection and conversion, JSON string encoding
   git_status.c / .h        testable parser for NUL-delimited Git porcelain v2 status
   markdown_links.c / .h    testable Markdown link extraction and heading-anchor checks
+  editor_url.c / .h        URL detection for Ctrl-click browser navigation
+  symbol_definition.c / .h testable same-file and workspace go-to-definition heuristics
   markdown.c / .h          cmark-gfm rendering adapter
   plugin_host.c / .h       plugin host entry points, menu definition and help page rendering
   plugin_lua_runtime.c     sandboxed Lua state, memory and time limits, protected calls

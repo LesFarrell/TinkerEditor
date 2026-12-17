@@ -8,6 +8,8 @@
 #include "../src/plugin_settings.h"
 #include "../src/workspace_text.h"
 #include "../src/markdown_links.h"
+#include "../src/editor_url.h"
+#include "../src/symbol_definition.h"
 
 static int failures;
 #define CHECK(condition) do { if (!(condition)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #condition); failures++; } } while (0)
@@ -404,6 +406,64 @@ static void test_markdown_links(void) {
     CHECK(probe.count == 1 && strcmp(probe.targets[0], "linked.md") == 0);
 }
 
+static void expect_editor_url(const char *text, size_t offset, const char *expected) {
+    char *url = editor_url_at(text, strlen(text), offset);
+    CHECK((url && expected && strcmp(url, expected) == 0) || (!url && !expected));
+    free(url);
+}
+
+static void test_editor_urls(void) {
+    const char *bare = "See https://example.com/a_(b), then mailto:me@example.com.";
+    expect_editor_url(bare, 6, "https://example.com/a_(b)");
+    expect_editor_url(bare, 23, "https://example.com/a_(b)");
+    expect_editor_url(bare, 40, "mailto:me@example.com");
+    expect_editor_url(bare, 0, NULL);
+
+    const char *markdown = "Read [the site](https://example.com/docs) now";
+    expect_editor_url(markdown, 7, "https://example.com/docs");
+    expect_editor_url(markdown, 28, "https://example.com/docs");
+    expect_editor_url("[local](notes.md)", 3, NULL);
+    expect_editor_url("javascript:alert(1)", 5, NULL);
+    expect_editor_url("prefixhttps://example.com", 12, NULL);
+    expect_editor_url("<HTTPS://example.com/path>", 10, "HTTPS://example.com/path");
+}
+
+static void expect_symbol_definition(const char *text, const char *use,
+                                     const char *definition, Language language) {
+    const char *use_at = strstr(text, use);
+    const char *definition_at = strstr(text, definition);
+    size_t start = 0, end = 0;
+    CHECK(use_at && definition_at);
+    if (!use_at || !definition_at) return;
+    CHECK(symbol_definition_find(text, strlen(text), (size_t)(use_at - text),
+                                 language, &start, &end));
+    CHECK(start == (size_t)(definition_at - text));
+    CHECK(end - start == strcspn(definition, " =(;"));
+}
+
+static void test_symbol_definitions(void) {
+    expect_symbol_definition("int total = 0;\nprint(total);\n", "total);", "total =", LANG_CPP);
+    expect_symbol_definition("run();\nstatic void run(void) { }\n", "run();", "run(void)", LANG_CPP);
+    expect_symbol_definition("#define LIMIT 12\nif (n > LIMIT) return;\n",
+                             "LIMIT)", "LIMIT 12", LANG_CPP);
+    expect_symbol_definition("value = make()\nprint(value)\n", "value)", "value =", LANG_PYTHON);
+    expect_symbol_definition("def render(item):\n    pass\nrender(value)\n",
+                             "render(value)", "render(item)", LANG_PYTHON);
+    expect_symbol_definition("local result = 1\nprint(result)\n",
+                             "result)", "result =", LANG_LUA);
+    expect_symbol_definition("$Count = 1\nWrite-Host $count\n",
+                             "count\n", "Count =", LANG_POWERSHELL);
+
+    size_t start = 0, end = 0;
+    const char *missing = "call(unknown);";
+    CHECK(!symbol_definition_find(missing, strlen(missing), 6, LANG_CPP, &start, &end));
+
+    const char *header = "extern const int PROJECT_LIMIT;\n";
+    CHECK(symbol_definition_find_name(header, strlen(header), "PROJECT_LIMIT", 13,
+                                      LANG_CPP, &start, &end));
+    CHECK(start == 17 && end == 30);
+}
+
 static int same_path(const WCHAR *left, const WCHAR *right) {
     return left && right && _wcsicmp(left, right) == 0;
 }
@@ -452,7 +512,7 @@ static void test_portable_paths(void) {
 
 int main(void) {
     test_codecs(); test_lossless_progress(); test_files(); test_plugin_settings(); test_workspace_text();
-    test_markdown_links(); test_portable_paths();
+    test_markdown_links(); test_editor_urls(); test_symbol_definitions(); test_portable_paths();
     if (failures) return 1;
     puts("All core tests passed.");
     return 0;

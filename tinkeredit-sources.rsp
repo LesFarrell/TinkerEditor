@@ -11,6 +11,8 @@ src/text_codec.c
 src/git_status.c
 src/workspace_text.c
 src/markdown_links.c
+src/editor_url.c
+src/symbol_definition.c
 src/markdown.c
 src/markdown_export.c
 src/docx_zip.c

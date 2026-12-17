@@ -688,6 +688,114 @@ static int has_single_stream_selection(HWND hEdit) {
         !SendMessageA(hEdit, SCI_SELECTIONISRECTANGLE, 0, 0);
 }
 
+static int ctrl_click_open_url(HWND hEdit, int x, int y) {
+    Sci_Position position = (Sci_Position)SendMessageA(
+        hEdit, SCI_POSITIONFROMPOINTCLOSE, (WPARAM)x, (LPARAM)y);
+    if (position < 0) return 0;
+    Sci_Position line = (Sci_Position)SendMessageA(
+        hEdit, SCI_LINEFROMPOSITION, (WPARAM)position, 0);
+    Sci_Position line_start = (Sci_Position)SendMessageA(
+        hEdit, SCI_POSITIONFROMLINE, (WPARAM)line, 0);
+    Sci_Position line_end = (Sci_Position)SendMessageA(
+        hEdit, SCI_GETLINEENDPOSITION, (WPARAM)line, 0);
+    if (position < line_start || position >= line_end) return 0;
+
+    char *text = get_text_range(hEdit, line_start, line_end);
+    if (!text) return 0;
+    char *url = editor_url_at(text, (size_t)(line_end - line_start),
+                              (size_t)(position - line_start));
+    free(text);
+    if (!url) return 0;
+
+    WCHAR *wide_url = to_wide(url);
+    free(url);
+    if (!wide_url) return 1;
+    open_preview_link(wide_url);
+    free(wide_url);
+    return 1;
+}
+
+static int ctrl_click_jump_to_definition(HWND hEdit, int x, int y) {
+    if (g_largeFile) return 0;
+    Sci_Position position = (Sci_Position)SendMessageA(
+        hEdit, SCI_POSITIONFROMPOINTCLOSE, (WPARAM)x, (LPARAM)y);
+    if (position < 0) return 0;
+    Sci_Position word_start = (Sci_Position)SendMessageA(
+        hEdit, SCI_WORDSTARTPOSITION, (WPARAM)position, (LPARAM)1);
+    Sci_Position word_end = (Sci_Position)SendMessageA(
+        hEdit, SCI_WORDENDPOSITION, (WPARAM)position, (LPARAM)1);
+    if (word_end <= word_start) return 0;
+
+    Sci_Position length = (Sci_Position)SendMessageA(hEdit, SCI_GETLENGTH, 0, 0);
+    char *text = get_text_range(hEdit, 0, length);
+    if (!text) return 1;
+    int document_index = document_index_for_view(hEdit);
+    const Document *document = document_index >= 0
+        ? &g_documentStore.documents[document_index] : NULL;
+    Language language = language_for_path(document ? document->path : NULL)->id;
+    size_t symbol_start = 0, symbol_end = 0;
+    if (!symbol_identifier_at(text, (size_t)length, (size_t)position,
+                              &symbol_start, &symbol_end)) {
+        free(text);
+        return 0;
+    }
+    size_t definition_start = 0, definition_end = 0;
+    int found = symbol_definition_find_name(text, (size_t)length,
+                                            text + symbol_start, symbol_end - symbol_start,
+                                            language, &definition_start, &definition_end);
+    char *symbol = get_text_range(hEdit, (Sci_Position)symbol_start, (Sci_Position)symbol_end);
+    free(text);
+    if (found) {
+        free(symbol);
+        SendMessageA(hEdit, SCI_SETSEL, (WPARAM)definition_start, (LPARAM)definition_end);
+        SendMessageA(hEdit, SCI_SCROLLCARET, 0, 0);
+        return 1;
+    }
+    if (!symbol) return 1;
+
+    WCHAR *root = g_currentWorkspaceFolder ? wcsdup_heap(g_currentWorkspaceFolder)
+        : (document && document->path ? path_directory(document->path) : active_workspace_root());
+    WorkspaceFiles files = {0};
+    int collected = root && collect_workspace_files_at(&files, root);
+    free(root);
+    WCHAR *definition_path = NULL;
+    if (collected) {
+        for (int pass = 0; pass < 2 && !definition_path; pass++) {
+            for (int i = 0; i < files.count; i++) {
+                if (document && document->path && _wcsicmp(files.paths[i], document->path) == 0) continue;
+                const LanguageInfo *candidate_language = language_for_known_path(files.paths[i]);
+                if (!candidate_language || (pass == 0) != (candidate_language->id == language)) continue;
+                WIN32_FILE_ATTRIBUTE_DATA attributes;
+                if (!GetFileAttributesExW(files.paths[i], GetFileExInfoStandard, &attributes) ||
+                    attributes.nFileSizeHigh || attributes.nFileSizeLow > WORKSPACE_SCAN_MAX_FILE_BYTES) continue;
+                WorkspaceText source;
+                if (load_workspace_text(files.paths[i], &source) <= 0) continue;
+                found = symbol_definition_find_name(source.text, source.length, symbol,
+                                                    symbol_end - symbol_start,
+                                                    candidate_language->id,
+                                                    &definition_start, &definition_end);
+                free(source.text);
+                if (found) {
+                    definition_path = wcsdup_heap(files.paths[i]);
+                    break;
+                }
+            }
+        }
+        free_workspace_files(&files);
+    }
+    free(symbol);
+    if (!definition_path) {
+        MessageBeep(MB_ICONASTERISK);
+        return 1;
+    }
+    if (open_file_in_tab(definition_path)) {
+        SendMessageA(g_hEdit, SCI_SETSEL, (WPARAM)definition_start, (LPARAM)definition_end);
+        SendMessageA(g_hEdit, SCI_SCROLLCARET, 0, 0);
+    }
+    free(definition_path);
+    return 1;
+}
+
 static LRESULT CALLBACK EditSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
                                          UINT_PTR id, DWORD_PTR data) {
     (void)data;
@@ -702,6 +810,12 @@ static LRESULT CALLBACK EditSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPA
         show_editor_context_menu(hwnd, lParam);
         return 0;
     } else if (msg == WM_LBUTTONDOWN) {
+        if ((wParam & MK_CONTROL) && !(GetKeyState(VK_MENU) & 0x8000) &&
+            ctrl_click_open_url(hwnd, GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)))
+            return 0;
+        if ((wParam & MK_CONTROL) && !(GetKeyState(VK_MENU) & 0x8000) &&
+            ctrl_click_jump_to_definition(hwnd, GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)))
+            return 0;
         if ((wParam & MK_CONTROL) && (GetKeyState(VK_MENU) & 0x8000) &&
             ctrl_click_jump_to_occurrence(hwnd, GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)))
             return 0;

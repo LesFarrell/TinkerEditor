@@ -787,7 +787,7 @@ static const struct ToolbarButtonDef TOOLBAR_BUTTONS[] = {
     { IDM_VIEW_PREVIEW_ON_LEFT, toolbar_icon_swappanels, "Swap panel sides" },
     { IDM_VIEW_TOGGLESPLIT, toolbar_icon_splitview, "Toggle horizontal editor split" },
     { 0, NULL, NULL },
-    { IDM_FILE_OPEN_TERMINAL, toolbar_icon_terminal, "Open terminal here" },
+    { IDM_VIEW_TERMINAL, toolbar_icon_terminal, "Show terminal panel" },
 };
 #define TOOLBAR_BUTTON_COUNT (int)(sizeof(TOOLBAR_BUTTONS) / sizeof(TOOLBAR_BUTTONS[0]))
 #define TOOLBAR_BUTTON_SIZE (TOOLBAR_HEIGHT - 6)
