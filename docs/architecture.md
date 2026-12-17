@@ -163,7 +163,7 @@ depend on a UI module.
 | `preview_fallback.c` | `preview_fallback.h` | Self-contained preview page for WebView2 runtimes without virtual-host folder mapping | — |
 | `markdown.c` | `markdown.h` | Markdown rendering via cmark-gfm | cmark-gfm |
 | `markdown_export.c` | `markdown_export.h` | Markdown to plain text, RTF and the `word/document.xml` of a Word export, plus the fixed `.docx` parts | `markdown.h`, cmark-gfm |
-| `docx_zip.c` | `docx_zip.h` | Packages `.docx` parts into ZIP bytes with `src/lua/ziptool.lua`, in a private, fully privileged Lua state that never touches the filesystem | Lua |
+| `docx_zip.c` | `docx_zip.h` | Packages `.docx` parts into ZIP bytes with `src/lua/ziptool.lua`, in a private Lua state with the same libraries as the plugin sandbox, whose `io.open` is a stub that collects the output in memory | Lua |
 | `editor_url.c` | `editor_url.h` | Finds the `http(s)`/`mailto` URL, bare or as an inline Markdown link target, at an offset in a line | none (pure logic) |
 | `symbol_definition.c` | `symbol_definition.h` | Heuristic go-to-definition: scores each occurrence of an identifier by its declaration shape | `editor_language.h` |
 | `text_search.c` | `text_search.h` | Find/Replace matching and counting in a supplied Scintilla view (no application state) | Scintilla |

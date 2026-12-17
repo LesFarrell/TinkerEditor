@@ -202,10 +202,12 @@ Plugins are code, and run with full access to the open document. They're
 limited to Lua's string, table, math, UTF-8, and coroutine libraries, so they
 can't run programs or use the network, and a plugin that runs for more than
 five seconds is stopped. They can't access arbitrary files either, with two
-deliberate exceptions: `sqlite.open` opens or creates a SQLite database file,
-and `fs.list_files`/`fs.read_text` read a folder's files, read-only. Binary
-output can only be written through a user-controlled Save As dialog; its optional open-after-save action can use
-the saved file's Windows association or a plugin-supplied application, but
+deliberate exceptions: `sqlite.open` opens, creates and writes a SQLite
+database file at any path the plugin gives it, without asking, and
+`fs.list_files`/`fs.read_text` read a folder's files, read-only. Apart from
+those database files, binary output can only be written through
+`ui.save_binary`'s user-controlled Save As dialog; its optional
+open-after-save action can use the saved file's Windows association or a plugin-supplied application, but
 only after that dialog is accepted. Only install plugins you trust. Personal
 extensions live in `%APPDATA%\tinkeredit\plugins` (or `portable-data\plugins` in portable mode); folder extensions can read
 only their own Lua modules through Tinker Editor's restricted `require` loader.
