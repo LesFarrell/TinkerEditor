@@ -15,7 +15,7 @@ flowchart TB
         ui["ui_shell.inc<br/>menus · toolbar · layout · view toggles"]
         documents["documents.inc<br/>tabs · files · encoding · export · sessions"]
         preview["preview.inc<br/>WebView2 · rendering · scroll sync"]
-        input["editor_input.inc<br/>smart editing · spelling · gestures"]
+        input["editor_input.inc<br/>smart editing · spelling · gestures · Ctrl+click"]
         outline["outline_host.inc<br/>editor outline host"]
         dialogs["dialogs.inc<br/>find · replace · choices · help"]
         workspace["workspace.inc<br/>workspace search and replace"]
@@ -27,8 +27,9 @@ flowchart TB
         editorview["editor_view.inc<br/>editor text · theme · lexer · fonts"]
         controls["control_theme.inc<br/>window · menu · tab and list theming"]
         spelling["spell_check.inc<br/>Windows spell checking"]
-        outputpanel["output_panel.inc<br/>Run output · terminal · debugger"]
+        outputpanel["output_panel.inc<br/>Run output · terminal · debugger · table"]
         gitpanel["git_panel.inc<br/>Git tree · context actions"]
+        mergepanel["merge_panel.inc<br/>conflict-marker resolution"]
         recoveryhost["recovery_host.inc<br/>autosave recovery snapshots"]
     end
 
@@ -45,6 +46,7 @@ flowchart TB
     wndproc --> outputpanel
     debugger --> outputpanel
     outputpanel --> gitpanel
+    dispatch --> mergepanel
     state -.->|private state used throughout| ui
 
     subgraph compiled["Focused compiled modules"]
@@ -52,6 +54,7 @@ flowchart TB
         plugins["plugin_host.c<br/>host entry points · menu definition · themes.lua"]
         runtime["plugin_lua_runtime.c<br/>sandboxed state · limits · pcall"]
         pluginreg["plugin_registry.c<br/>plugin API · command/event registries"]
+        pluginio["plugin_zip.c · plugin_sqlite.c · plugin_fs.c<br/>zip · sqlite · fs tables"]
         discovery["plugin_discovery.c<br/>extension discovery · module loader"]
         editorApi["lua_editor_api.c<br/>Scintilla-facing editor API"]
         scintillaCfg["scintilla_config.c<br/>Scintilla view setup"]
@@ -69,6 +72,7 @@ flowchart TB
     dispatch --> outlineMod
     plugins --> runtime
     plugins --> pluginreg
+    plugins --> pluginio
     plugins --> discovery
     plugins --> themeMod
     pluginreg --> editorApi
@@ -99,7 +103,7 @@ flowchart TB
     classDef component fill:#ecfeff,stroke:#0891b2,color:#164e63
     classDef luaNode fill:#f3e8ff,stroke:#9333ea,color:#581c87
     class entry,shell,state,wndproc,registry,plugins,editorApi,nativeServices,scintilla native
-    class ui,documents,preview,input,outline,dialogs,workspace,settings,debugger,dispatch,helphost,bridge,controls,outputpanel component
+    class ui,documents,preview,input,outline,dialogs,workspace,settings,debugger,dispatch,helphost,bridge,controls,outputpanel,gitpanel,mergepanel component
     class base,convert,json,tables,text,extensions luaNode
 ```
 
@@ -116,9 +120,10 @@ they are included into the `tinkeredit.c` translation unit.
 - `dialogs.inc`: modal choices, text input, find/replace and help windows, and the shared popup-dialog theming and buttons.
 - `ui_shell.inc`: menus, toolbar, status bar, layout, view toggles and editor presentation.
 - `debugger.inc`: source launching, compiler discovery, GDB/Python debugger control and breakpoint persistence.
-- `output_panel.inc`: the output panel's Output tab, its input line and opening file locations from the output, plus starting, sizing, theming and stopping the Terminal tab, the Debug tab's status/variables/Continue-Step controls (populated by `debugger.inc`, shown via its `show_debug_panel()`), and asynchronous Git status/process integration. The Output tab's programs and Git queries run through `output_process.c`, whose reader batches available pipe output before posting it for `output_text.c` or `git_status.c` to decode; the Terminal tab is `terminal_view.c`, built around `terminal_process.c` (ConPTY and its worker threads), `terminal_grid.c` (the VT100 screen and bounded scrollback ring), and `terminal_input.c` (Win32-key to VT-sequence translation).
-- `git_panel.inc`: Git branch caches and commands plus the Git tab's TreeView rendering, checkbox/context-menu interaction and deferred file/branch actions.
-- `editor_input.inc`: smart Tab/Enter, paired characters, spelling context actions and editor navigation gestures.
+- `output_panel.inc`: the output panel's Output tab, its input line and opening file locations from the output, plus starting, sizing, theming and stopping the Terminal tab, the Table tab's sortable grid that `output.table` fills, the Debug tab's status/variables/Continue-Step controls (populated by `debugger.inc`, shown via its `show_debug_panel()`), and asynchronous Git status/process integration. The Output tab's programs and Git queries run through `output_process.c`, whose reader batches available pipe output before posting it for `output_text.c` or `git_status.c` to decode; the Terminal tab is `terminal_view.c`, built around `terminal_process.c` (ConPTY and its worker threads), `terminal_grid.c` (the VT100 screen and bounded scrollback ring), and `terminal_input.c` (Win32-key to VT-sequence translation).
+- `git_panel.inc`: Git branch caches and commands plus the docked Git panel's TreeView rendering, checkbox/context-menu interaction and deferred file/branch actions.
+- `merge_panel.inc`: the Merge Conflicts panel, which reads a conflicted working-tree file into its own Scintilla view, resolves `<<<<<<<`/`=======`/`>>>>>>>` hunks, and saves and stages the file in its original encoding.
+- `editor_input.inc`: smart Tab/Enter, paired characters, spelling context actions and editor navigation gestures, including Ctrl+click to open a URL (`editor_url.c`) or jump to a definition (`symbol_definition.c`, then a scan of workspace files), and Ctrl+Alt+click to select the next occurrence.
 - `outline_host.inc`, `workspace.inc` and `settings_dialog.inc`: their named UI subsystems.
 - `command_dispatch.inc`: native command-family handlers.
 - `help_and_menu.inc`: help windows, the generated shortcuts page and menu-bar owner-draw.
@@ -157,6 +162,11 @@ depend on a UI module.
 | `plugin_settings.c` | `plugin_settings.h` | Sectioned JSON settings store shared by application preferences and Lua plugins | `file_io.h` |
 | `preview_fallback.c` | `preview_fallback.h` | Self-contained preview page for WebView2 runtimes without virtual-host folder mapping | — |
 | `markdown.c` | `markdown.h` | Markdown rendering via cmark-gfm | cmark-gfm |
+| `markdown_export.c` | `markdown_export.h` | Markdown to plain text, RTF and the `word/document.xml` of a Word export, plus the fixed `.docx` parts | `markdown.h`, cmark-gfm |
+| `docx_zip.c` | `docx_zip.h` | Packages `.docx` parts into ZIP bytes with `src/lua/ziptool.lua`, in a private, fully privileged Lua state that never touches the filesystem | Lua |
+| `editor_url.c` | `editor_url.h` | Finds the `http(s)`/`mailto` URL, bare or as an inline Markdown link target, at an offset in a line | none (pure logic) |
+| `symbol_definition.c` | `symbol_definition.h` | Heuristic go-to-definition: scores each occurrence of an identifier by its declaration shape | `editor_language.h` |
+| `text_search.c` | `text_search.h` | Find/Replace matching and counting in a supplied Scintilla view (no application state) | Scintilla |
 | `settings.c` | `settings_io.h` | Persistence | `settings_values.h`, `settings_io.h`, `find_state.h`, `layout_metrics.h`, `path_utils.h`, `plugin_settings.h`, `text_codec.h` |
 | `recent_list.c` | `recent_list.h` | Recent-files list | `settings_io.h` |
 | `file_explorer.c` | `file_explorer.h` | Explorer panel and tree | `layout_metrics.h`, `settings_values.h`, `theme.h` |
@@ -170,7 +180,10 @@ depend on a UI module.
 | `progress_dialog.c` | `progress_dialog.h` | Marquee progress dialog wrapper (IProgressDialog) | windows.h, shlobj, ole32 |
 | `plugin_host.c` | `plugin_host.h` | Plugin host entry points, menu definition, help page rendering, and running a `themes.lua` in a Lua state of its own | `plugin_host_internal.h`, `lua_editor_api.h` |
 | `plugin_lua_runtime.c` | (internal) | Sandboxed `lua_State`, memory/time limits, protected calls | `plugin_host_internal.h` |
-| `plugin_registry.c` | (internal) | `ui`/`menu`/`contextmenu`/`events`/`commands`/`config`/`app`/`documents`/`spell`/`output`/`problems` API and registries | `plugin_host_internal.h` |
+| `plugin_registry.c` | (internal) | `ui`/`menu`/`contextmenu`/`events`/`commands`/`config`/`app`/`documents`/`spell`/`output`/`terminal`/`problems` API and registries | `plugin_host_internal.h` |
+| `plugin_zip.c` | `plugin_zip.h` | The plugin `zip` table (pack/unpack in memory through `ziptool.lua`) | Lua |
+| `plugin_sqlite.c` | `plugin_sqlite.h` | The plugin `sqlite` table, loading Windows' `winsqlite3.dll` at run time; left undefined if it is missing | `plugin_host.h`, `text_codec.h`, Lua |
+| `plugin_fs.c` | `plugin_fs.h` | The plugin `fs` table: read-only recursive file listing and encoding-aware text reading | `plugin_host.h`, `file_io.h`, `text_codec.h`, Lua |
 | `plugin_discovery.c` | (internal) | Extension discovery and the folder-local `require` loader | `plugin_host_internal.h`, `file_io.h`, `path_utils.h` |
 | `lua_editor_api.c` | `lua_editor_api.h` | Scintilla-facing `editor.*` API | Scintilla |
 | `menu_commands.c` | `menu_commands.h` | Command registry | `command_ids.h` |
@@ -253,7 +266,7 @@ Native dispatch remains grouped by responsibility in `handle_file_command`, `han
 
 ## Lua
 
-The plugin host is split across four files. `plugin_lua_runtime.c` owns the sandboxed Lua state, memory/time limits and protected calls; `plugin_registry.c` owns the API plugins see (`ui`, `menu`, `contextmenu`, `events`, `commands`, `config`, `app`, `documents`, `spell`, `output`, `problems`), the command and event registries and running a registered command; `plugin_discovery.c` owns extension discovery and the folder-local module loader; and `plugin_host.c` keeps the entry points, the menu definition and help page rendering. Bundled extensions load first and personal extensions from the normal or portable user config directory load afterward. `lua_editor_api.c` owns the Scintilla-facing `editor.*` API, including bulk multi-selection operations.
+The plugin host is split across four files. `plugin_lua_runtime.c` owns the sandboxed Lua state, memory/time limits and protected calls; `plugin_registry.c` owns the API plugins see (`ui`, `menu`, `contextmenu`, `events`, `commands`, `config`, `app`, `documents`, `spell`, `output`, `terminal`, `problems`), the command and event registries and running a registered command; `plugin_discovery.c` owns extension discovery and the folder-local module loader; and `plugin_host.c` keeps the entry points, the menu definition and help page rendering. Bundled extensions load first and personal extensions from the normal or portable user config directory load afterward. `lua_editor_api.c` owns the Scintilla-facing `editor.*` API, including bulk multi-selection operations. `plugin_zip.c`, `plugin_sqlite.c` and `plugin_fs.c` each install one more table (`zip`, `sqlite`, `fs`) from `plugin_host.c`'s environment setup. `sqlite` and `fs` are the only deliberate exceptions to the rule that plugins cannot reach the filesystem: `sqlite.open` opens or creates a database file, and `fs` reads a folder, read-only.
 
 The built-in formatter is stored as three focused files:
 

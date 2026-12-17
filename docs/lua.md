@@ -12,6 +12,7 @@ This guide is for people working on Tinker Editor's source. It covers each Lua f
 | `%APPDATA%\tinkeredit\menus.lua` | A user's own menu bar, which replaces the default. | On disk. **Plugins > Customize Menus** creates it as a copy of the default. | Users |
 | `%APPDATA%\tinkeredit\themes.lua` | A user's colours for the light and dark themes, overriding the built-in ones in [src/theme.c](../src/theme.c). | On disk. **Plugins > Customize Theme Colours** creates it, listing every colour. Run in a Lua state of its own (`plugin_host_load_theme()`). | Users |
 | `src/lua/formatting_*.lua` | Markdown formatting plus Markdown-aware Edit commands. | Built into `tinkeredit.exe` as three resources and compiled together as one Lua chunk. | Tinker Editor developers |
+| [src/lua/ziptool.lua](../src/lua/ziptool.lua) | ZIP reading and writing, used by **File > Export As > Word (.docx)** and by the plugin `zip` table. | Built into `tinkeredit.exe` (resource `IDR_ZIPTOOL_LUA`). Word export runs it in a private, fully privileged Lua state (`docx_zip.c`) that writes to memory, not disk. | Vendored from Pure-Lua-Zip |
 | [plugins/edit-convert.lua](../plugins/edit-convert.lua) | The complete **Edit > Convert** submenu and its transformations. | Loaded from the `plugins` folder. | Tinker Editor developers |
 | [plugins/html-tools.lua](../plugins/html-tools.lua) | HTML wrapping, links, images, lists and table snippets. | Loaded from the `plugins` folder. | Tinker Editor developers |
 | [plugins/markdown-tools.lua](../plugins/markdown-tools.lua) / [markdown-linter.lua](../plugins/markdown-linter.lua) | Markdown structure, links, table of contents and offline diagnostics. | Loaded from the `plugins` folder. | Tinker Editor developers |
@@ -20,7 +21,7 @@ This guide is for people working on Tinker Editor's source. It covers each Lua f
 | [plugins/csv-tools.lua](../plugins/csv-tools.lua) | Delimited-text parsing, transformations and export. | Loaded from the `plugins` folder. | Tinker Editor developers |
 | `plugins/*-tools.lua` and other bundled plugins | SQL, logs, data conversion, natural sorting, number conversion, grammar, Lua formatting and other optional tools. | Loaded from the `plugins` folder. | Tinker Editor developers |
 | [src/help/keyboard-shortcuts.lua](../src/help/keyboard-shortcuts.lua) | Builds the **Help > Keyboard Shortcuts** page. | Built into `tinkeredit.exe` (resource `IDR_HELP_SHORTCUTS`). | Tinker Editor developers |
-| [plugins/*.lua](../plugins/) | Bundled plugins and examples. | The `plugins` folder beside `tinkeredit.exe` (copied to `dist/` by the build). | Tinker Editor developers |
+| [plugins/*.lua](../plugins/) | Bundled plugins. Examples live in `plugins/examples/`, which is not loaded, because it has no `init.lua`. | The `plugins` folder beside `tinkeredit.exe` (copied to `dist/` by the build). | Tinker Editor developers |
 | `%APPDATA%\tinkeredit\plugins` | Personal `.lua` plugins or folders containing `init.lua`. | Created by **Plugins > New Plugin/Open Plugins Folder**. | Users |
 | [plugins/types/tinkeredit.lua](../plugins/types/tinkeredit.lua) | Lua Language Server declarations for the plugin API. | Copied into the personal plugin folder with `.luarc.json`. | Tinker Editor developers |
 | [third_party/lua/](../third_party/lua/) | The Lua 5.4 interpreter itself, as unmodified C sources. | Linked statically into `tinkeredit.exe` (listed in [lua-sources.rsp](../lua-sources.rsp)). | Nobody. It's vendored. |
@@ -173,7 +174,7 @@ The script lists each menu's commands that have shortcuts under that menu's name
 | `src/lua_editor_api.c` / `.h` | Implements the Scintilla-facing `editor.*` API, including indexed and bulk multi-selection operations. |
 | [src/menu_commands.c](../src/menu_commands.c) / [.h](../src/menu_commands.h) | The table of built-in command names, their `IDM_*` IDs and shortcut text, and validation of a loaded menu definition. |
 | [src/tinkeredit.c](../src/tinkeredit.c) | Loads everything (`load_menus_and_plugins`), builds the menu bar from the definition, routes commands to Lua overrides (`handle_main_command`) and fires the `save`, `open` and `tab_changed` events. |
-| [tinkeredit.rc](../tinkeredit.rc) | Builds `src/menus.lua`, the three formatting Lua parts and the two `src/help/` pages into the exe. |
+| [tinkeredit.rc](../tinkeredit.rc) | Builds `src/menus.lua`, the three formatting Lua parts, `src/lua/ziptool.lua` and the two `src/help/` pages into the exe. |
 
 ## Changing and testing
 
@@ -185,4 +186,3 @@ The script lists each menu's commands that have shortcuts under that menu's name
   - [tests/test_formatting.c](../tests/test_formatting.c): joins the three built-in formatting sources, loads `plugins/html-tools.lua`, and runs their commands against a real Scintilla window.
 
   Because these tests read the scripts from `src/`, they test your current edits without a rebuild of `tinkeredit.exe`.
-// diff test comment

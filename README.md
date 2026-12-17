@@ -4,12 +4,12 @@ A tiny, native Win32 Markdown editor with live HTML preview.
 
 - **Left pane** — a [Scintilla](https://www.scintilla.org/) source editor for your Markdown, with line numbers, current-line highlighting, smart four-column Tab/Shift+Tab indentation, and syntax highlighting via vendored [Lexilla](https://github.com/ScintillaOrg/lexilla) lexers, chosen from the file extension.
 - **Right pane** — a WebView2-hosted HTML preview, refreshed shortly after edits and rendered by the vendored [cmark-gfm](https://github.com/github/cmark-gfm) library. Every file type previews: Markdown renders as a document, HTML files render as the saved web page, and any other recognised type (source code, JSON, YAML, `.txt`) shows as its own syntax-highlighted source, with highlighting skipped above 512 KB. Files of an unrecognised type, and new untitled tabs, preview as Markdown.
-- A formatting toolbar above the editor for bold, italic, strikethrough, inline code, fenced code blocks, headings, blockquotes, bullet/numbered/task lists, links, images, tables, footnotes, horizontal rules, alerts, toggling the preview pane, and swapping the panel sides.
+- A formatting toolbar above the editor for bold, italic, strikethrough, inline code, fenced code blocks, headings, blockquotes, bullet/numbered/task lists, links, images, tables, footnotes, horizontal rules, alerts, opening the wikilink at the caret, toggling the preview pane, swapping the panel sides, toggling the editor split, and showing the Terminal tab.
 - Preview supports [Mermaid](https://mermaid.js.org/) diagrams (fenced ` ```mermaid ` blocks) with zoom/pan controls, [KaTeX](https://katex.org/) mathematics, and GFM-style tables, task lists, strikethrough, links/images, and nested lists.
 - GitHub Light and GitHub Dark themes (View → Editor Theme and View → Markdown Theme) apply to the editor, preview, and native window chrome (including a dark title bar), are remembered between sessions, and the preview starts directly in the selected theme (no wrong-theme flash). Their colours can be changed in Lua: Plugins → Customize Theme Colours writes `%APPDATA%\tinkeredit\themes.lua` (or `portable-data\themes.lua` in portable mode) listing every colour, and `plugins/examples/themes.lua` is a complete example.
 - The window appears immediately on launch; spell-check activation, the WebView2 preview engine, and reopening the previous session's files happen in the background right after, instead of delaying the window's appearance.
 
-Launching with no arguments opens the editor with the saved workspace layout; launching with a Markdown file path shows just the rendered preview (`tinkeredit.exe notes.md`), and any other file opens in the editor.
+Launching with no arguments opens the editor with the saved workspace layout; launching with a Markdown, HTML or image file path shows just the rendered preview (`tinkeredit.exe notes.md`), and any other file opens in the editor. Closing the last tab in that preview-only window switches it back to the editor.
 
 ## Features
 
@@ -21,7 +21,8 @@ writing and small software projects:
 - A fuzzy command palette (`Ctrl+Shift+P`) searches built-in and Lua plugin commands by menu path or shortcut, and shows checked and unavailable state.
 - The horizontal or vertical editor split can retain a different open text document; choose it from View or a tab's context menu and edit either pane independently.
 - Portable mode keeps settings, personal plugins, session/recent state, recovery snapshots, and the WebView2 profile in `portable-data` beside the executable when an empty `portable.mode` marker is present.
-- Integrated Run, Terminal, Problems, Debug and Git tabs.
+- Integrated Run, Terminal, Problems, Debug and Table tabs, plus docked Git and Merge Conflicts panels.
+- Ctrl+click opens a URL in the browser or jumps to a symbol's definition in the document or workspace.
 - Python and C/C++ running/debugging, plus sandboxed Lua extensions.
 - Bundled text, data and retro-computing tools, including Z80 TAP Compile and Run.
 
@@ -102,6 +103,7 @@ src/                     application sources, including:
   app_accelerators.c / .h  fixed Win32 shortcuts, checked against the command registry by tests
   menus.lua                default menu bar definition, built into tinkeredit.exe
   lua/formatting_*.lua     Markdown and Markdown-aware Edit commands built into tinkeredit.exe
+  lua/ziptool.lua          ZIP packing used by Word export and the plugin zip API, built into tinkeredit.exe
   menu_commands.c / .h     built-in command names used by menus.lua, with their shortcut text
   settings.c / settings*.h  settings.json persistence; settings_values.h holds the persisted
                             values, settings_io.h the load/save surface, settings.h the umbrella
@@ -117,10 +119,16 @@ src/                     application sources, including:
   editor_url.c / .h        URL detection for Ctrl-click browser navigation
   symbol_definition.c / .h testable same-file and workspace go-to-definition heuristics
   markdown.c / .h          cmark-gfm rendering adapter
+  markdown_export.c / .h   Markdown to plain text, RTF and Word document XML for File > Export As
+  docx_zip.c / .h          packages Word export parts into a .docx with ziptool.lua, in memory
+  text_search.c / .h       Find/Replace matching in a Scintilla view
   plugin_host.c / .h       plugin host entry points, menu definition and help page rendering
   plugin_lua_runtime.c     sandboxed Lua state, memory and time limits, protected calls
   plugin_registry.c        plugin API tables and the command/event registries
   plugin_discovery.c       extension discovery and the folder-local require loader
+  plugin_zip.c / .h        the plugin zip table (pack/unpack in memory)
+  plugin_sqlite.c / .h     the plugin sqlite table, backed by Windows' own winsqlite3.dll
+  plugin_fs.c / .h         the plugin fs table: read-only folder listing and file reading
   lua_editor_api.c / .h    Scintilla-facing Lua editor API and multi-selection operations
   outline_minimap.c / .h   outline panel and minimap subsystem
   scintilla_config.c / .h  Scintilla view setup: margins, markers, wrap/whitespace/indent
@@ -192,9 +200,11 @@ relative links resolve from the Markdown document's directory.
 
 Plugins are code, and run with full access to the open document. They're
 limited to Lua's string, table, math, UTF-8, and coroutine libraries, so they
-can't access arbitrary files or use the network, and a plugin that runs for
-more than five seconds is stopped. Binary output can only be written through
-a user-controlled Save As dialog; its optional open-after-save action can use
+can't run programs or use the network, and a plugin that runs for more than
+five seconds is stopped. They can't access arbitrary files either, with two
+deliberate exceptions: `sqlite.open` opens or creates a SQLite database file,
+and `fs.list_files`/`fs.read_text` read a folder's files, read-only. Binary
+output can only be written through a user-controlled Save As dialog; its optional open-after-save action can use
 the saved file's Windows association or a plugin-supplied application, but
 only after that dialog is accepted. Only install plugins you trust. Personal
 extensions live in `%APPDATA%\tinkeredit\plugins` (or `portable-data\plugins` in portable mode); folder extensions can read

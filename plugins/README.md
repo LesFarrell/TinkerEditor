@@ -52,7 +52,7 @@ Functions that take a position, range, or line number raise an error when it's o
 
 ## API reference
 
-Plugins see the `menu`, `contextmenu`, `commands`, `events`, `editor`, `documents`, `ui`, `config`, `app`, `spell`, `output`, `zip`, and (where available) `sqlite` tables. Square brackets mark optional arguments.
+Plugins see the `menu`, `contextmenu`, `commands`, `events`, `editor`, `documents`, `ui`, `config`, `app`, `spell`, `output`, `terminal`, `problems`, `zip`, `fs`, and (where available) `sqlite` tables. Square brackets mark optional arguments.
 
 Names, labels, menu paths, and dialog text must be valid UTF-8 and cannot contain NUL bytes. Document text passed through `editor.*` is length-counted separately, so those functions preserve every byte in the document.
 
